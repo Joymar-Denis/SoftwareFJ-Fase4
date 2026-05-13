@@ -1,0 +1,807 @@
+"""
+Sistema Integral de Gestión de Clientes, Servicios y Reservas
+Empresa: Software FJ
+Curso: Programación 213023 - UNAD
+Fase 4 - Manejo de Excepciones y POO
+"""
+
+# ─────────────────────────────────────────────
+# MÓDULOS ESTÁNDAR
+# ─────────────────────────────────────────────
+import logging          # Registro de eventos en archivo de logs
+import re               # Validación de formatos con expresiones regulares
+import uuid             # Generación de IDs únicos para reservas
+from abc import ABC, abstractmethod   # Clases y métodos abstractos
+from datetime import datetime         # Fechas y horas
+
+
+# ─────────────────────────────────────────────
+# CONFIGURACIÓN DEL SISTEMA DE LOGS
+# ─────────────────────────────────────────────
+logging.basicConfig(
+    filename="software_fj.log",          # Archivo donde se guardan los registros
+    level=logging.DEBUG,                 # Captura desde DEBUG hasta CRITICAL
+    format="%(asctime)s | %(levelname)s | %(message)s",  # Formato legible
+    encoding="utf-8"
+)
+logger = logging.getLogger("SoftwareFJ")  # Logger con nombre del sistema
+
+
+# ─────────────────────────────────────────────
+# EXCEPCIONES PERSONALIZADAS
+# ─────────────────────────────────────────────
+class ErrorSistemaFJ(Exception):
+    """Excepción base del sistema Software FJ. Todas las excepciones
+    personalizadas heredan de esta clase para facilitar el manejo global."""
+    pass
+
+
+class ErrorClienteInvalido(ErrorSistemaFJ):
+    """Se lanza cuando los datos del cliente no cumplen las validaciones."""
+    pass
+
+
+class ErrorServicioInvalido(ErrorSistemaFJ):
+    """Se lanza cuando un servicio tiene parámetros incorrectos o no existe."""
+    pass
+
+
+class ErrorReservaFallida(ErrorSistemaFJ):
+    """Se lanza cuando una reserva no puede procesarse correctamente."""
+    pass
+
+
+class ErrorDuracionInvalida(ErrorServicioInvalido):
+    """Se lanza cuando la duración proporcionada está fuera del rango permitido.
+    Hereda de ErrorServicioInvalido para representar la jerarquía de errores."""
+    pass
+
+
+class ErrorServicioNoDisponible(ErrorServicioInvalido):
+    """Se lanza cuando se intenta reservar un servicio que no está disponible."""
+    pass
+
+
+class ErrorCancelacionInvalida(ErrorReservaFallida):
+    """Se lanza cuando se intenta cancelar una reserva que no puede cancelarse."""
+    pass
+
+
+# ─────────────────────────────────────────────
+# CLASE ABSTRACTA BASE: EntidadSistema
+# ─────────────────────────────────────────────
+class EntidadSistema(ABC):
+    """Clase abstracta que representa cualquier entidad gestionada por el sistema.
+    Obliga a todas las subclases a implementar el método describir()."""
+
+    @abstractmethod
+    def describir(self) -> str:
+        """Retorna una descripción textual de la entidad."""
+        pass
+
+    def registrar_evento(self, mensaje: str) -> None:
+        """Registra un evento informativo en el archivo de logs."""
+        logger.info(f"[{self.__class__.__name__}] {mensaje}")
+
+
+# ─────────────────────────────────────────────
+# CLASE: Cliente
+# ─────────────────────────────────────────────
+class Cliente(EntidadSistema):
+    """Representa a un cliente de Software FJ.
+    Aplica encapsulación y validaciones estrictas sobre los datos personales."""
+
+    def __init__(self, nombre: str, correo: str, telefono: str) -> None:
+        """
+        Inicializa un cliente validando todos sus datos.
+
+        Args:
+            nombre   : Nombre completo del cliente (mínimo 3 caracteres).
+            correo   : Correo electrónico con formato válido.
+            telefono : Número de teléfono (7 a 15 dígitos).
+
+        Raises:
+            ErrorClienteInvalido: Si alguno de los datos no supera la validación.
+        """
+        try:
+            # Validamos cada campo usando los métodos privados de validación
+            self.__nombre = self.__validar_nombre(nombre)
+            self.__correo = self.__validar_correo(correo)
+            self.__telefono = self.__validar_telefono(telefono)
+            # ID único para identificar al cliente dentro del sistema
+            self.__id = str(uuid.uuid4())[:8].upper()
+            self.registrar_evento(f"Cliente creado: {self.__nombre} | ID: {self.__id}")
+        except ErrorClienteInvalido:
+            # Re-lanzamos para que el llamador pueda manejarlo
+            raise
+
+    # ── Métodos privados de validación ──────────────────────────────────────
+    def __validar_nombre(self, nombre: str) -> str:
+        """Verifica que el nombre no esté vacío y tenga al menos 3 caracteres."""
+        if not isinstance(nombre, str) or len(nombre.strip()) < 3:
+            raise ErrorClienteInvalido(
+                f"Nombre inválido: '{nombre}'. Debe tener al menos 3 caracteres."
+            )
+        return nombre.strip().title()  # Normaliza a formato título
+
+    def __validar_correo(self, correo: str) -> str:
+        """Verifica que el correo tenga un formato estándar usando regex."""
+        patron = r"^[\w\.-]+@[\w\.-]+\.\w{2,}$"
+        if not re.match(patron, correo):
+            raise ErrorClienteInvalido(
+                f"Correo inválido: '{correo}'. Formato esperado: usuario@dominio.com"
+            )
+        return correo.lower()
+
+    def __validar_telefono(self, telefono: str) -> str:
+        """Verifica que el teléfono contenga solo dígitos y tenga entre 7 y 15."""
+        telefono_limpio = telefono.replace(" ", "").replace("-", "")
+        if not telefono_limpio.isdigit() or not (7 <= len(telefono_limpio) <= 15):
+            raise ErrorClienteInvalido(
+                f"Teléfono inválido: '{telefono}'. Debe tener entre 7 y 15 dígitos."
+            )
+        return telefono_limpio
+
+    # ── Propiedades (getters) ────────────────────────────────────────────────
+    @property
+    def id(self) -> str:
+        return self.__id
+
+    @property
+    def nombre(self) -> str:
+        return self.__nombre
+
+    @property
+    def correo(self) -> str:
+        return self.__correo
+
+    @property
+    def telefono(self) -> str:
+        return self.__telefono
+
+    # ── Método abstracto implementado ────────────────────────────────────────
+    def describir(self) -> str:
+        return (
+            f"Cliente [{self.__id}] | Nombre: {self.__nombre} | "
+            f"Correo: {self.__correo} | Tel: {self.__telefono}"
+        )
+
+
+# ─────────────────────────────────────────────
+# CLASE ABSTRACTA: Servicio
+# ─────────────────────────────────────────────
+class Servicio(EntidadSistema, ABC):
+    """Clase abstracta que representa un servicio ofrecido por Software FJ.
+    Define la interfaz común que todos los servicios especializados deben cumplir."""
+
+    def __init__(self, nombre: str, precio_hora: float, disponible: bool = True) -> None:
+        """
+        Args:
+            nombre      : Nombre del servicio.
+            precio_hora : Precio base por hora en COP.
+            disponible  : Indica si el servicio está activo.
+
+        Raises:
+            ErrorServicioInvalido: Si el precio es negativo o el nombre está vacío.
+        """
+        if not nombre or not isinstance(nombre, str):
+            raise ErrorServicioInvalido("El nombre del servicio no puede estar vacío.")
+        if precio_hora < 0:
+            raise ErrorServicioInvalido(
+                f"El precio por hora no puede ser negativo: {precio_hora}"
+            )
+        self._nombre = nombre
+        self._precio_hora = precio_hora
+        self._disponible = disponible
+        self.registrar_evento(f"Servicio creado: {self._nombre} | ${self._precio_hora}/h")
+
+    # ── Propiedades ──────────────────────────────────────────────────────────
+    @property
+    def nombre(self) -> str:
+        return self._nombre
+
+    @property
+    def disponible(self) -> bool:
+        return self._disponible
+
+    @disponible.setter
+    def disponible(self, valor: bool) -> None:
+        self._disponible = valor
+
+    # ── Métodos abstractos que cada servicio debe implementar ────────────────
+    @abstractmethod
+    def calcular_costo(self, horas: float) -> float:
+        """Calcula el costo base del servicio para una cantidad de horas."""
+        pass
+
+    @abstractmethod
+    def validar_parametros(self, horas: float) -> None:
+        """Valida que los parámetros sean adecuados para este servicio."""
+        pass
+
+    # ── Métodos sobrecargados para cálculo de costos ─────────────────────────
+    def calcular_costo_con_descuento(self, horas: float, descuento: float = 0.0) -> float:
+        """
+        Calcula el costo aplicando un porcentaje de descuento.
+
+        Args:
+            horas     : Número de horas del servicio.
+            descuento : Porcentaje de descuento entre 0 y 100.
+
+        Returns:
+            Costo final con descuento aplicado.
+
+        Raises:
+            ValueError: Si el descuento está fuera del rango válido.
+        """
+        if not (0 <= descuento <= 100):
+            raise ValueError(f"Descuento inválido: {descuento}%. Debe estar entre 0 y 100.")
+        costo_base = self.calcular_costo(horas)
+        return costo_base * (1 - descuento / 100)
+
+    def calcular_costo_con_impuesto(self, horas: float, iva: float = 19.0) -> float:
+        """
+        Calcula el costo incluyendo IVA.
+
+        Args:
+            horas : Número de horas del servicio.
+            iva   : Porcentaje de IVA (por defecto 19% Colombia).
+
+        Returns:
+            Costo final con IVA incluido.
+        """
+        costo_base = self.calcular_costo(horas)
+        return costo_base * (1 + iva / 100)
+
+    def describir(self) -> str:
+        estado = "Disponible" if self._disponible else "No disponible"
+        return (
+            f"Servicio: {self._nombre} | ${self._precio_hora:,.0f}/h | Estado: {estado}"
+        )
+
+
+# ─────────────────────────────────────────────
+# SERVICIOS ESPECIALIZADOS (heredan de Servicio)
+# ─────────────────────────────────────────────
+class ReservaSala(Servicio):
+    """Servicio de reserva de salas de reunión o conferencia.
+    Duración permitida: entre 1 y 8 horas por reserva."""
+
+    DURACION_MIN = 1    # Hora mínima de reserva
+    DURACION_MAX = 8    # Hora máxima de reserva
+
+    def __init__(self, capacidad: int, disponible: bool = True) -> None:
+        """
+        Args:
+            capacidad  : Número máximo de personas que admite la sala.
+            disponible : Si la sala está disponible para reserva.
+
+        Raises:
+            ErrorServicioInvalido: Si la capacidad es menor o igual a 0.
+        """
+        if capacidad <= 0:
+            raise ErrorServicioInvalido(
+                f"Capacidad de sala inválida: {capacidad}. Debe ser mayor a 0."
+            )
+        super().__init__(f"Sala (cap. {capacidad} personas)", 80_000, disponible)
+        self.__capacidad = capacidad
+
+    @property
+    def capacidad(self) -> int:
+        return self.__capacidad
+
+    def validar_parametros(self, horas: float) -> None:
+        """Verifica que la duración esté dentro del rango permitido para salas."""
+        if not (self.DURACION_MIN <= horas <= self.DURACION_MAX):
+            raise ErrorDuracionInvalida(
+                f"Duración inválida para sala: {horas}h. "
+                f"Rango permitido: {self.DURACION_MIN}-{self.DURACION_MAX}h."
+            )
+
+    def calcular_costo(self, horas: float) -> float:
+        """Costo = precio por hora × número de horas."""
+        self.validar_parametros(horas)
+        return self._precio_hora * horas
+
+    def describir(self) -> str:
+        base = super().describir()
+        return f"{base} | Capacidad: {self.__capacidad} personas"
+
+
+class AlquilerEquipo(Servicio):
+    """Servicio de alquiler de equipos tecnológicos (laptops, proyectores, etc.).
+    Duración permitida: entre 2 y 48 horas."""
+
+    DURACION_MIN = 2
+    DURACION_MAX = 48
+
+    def __init__(self, tipo_equipo: str, disponible: bool = True) -> None:
+        """
+        Args:
+            tipo_equipo : Descripción del equipo a alquilar.
+            disponible  : Disponibilidad del equipo.
+
+        Raises:
+            ErrorServicioInvalido: Si el tipo de equipo está vacío.
+        """
+        if not tipo_equipo or not isinstance(tipo_equipo, str):
+            raise ErrorServicioInvalido("El tipo de equipo no puede estar vacío.")
+        super().__init__(f"Alquiler: {tipo_equipo}", 50_000, disponible)
+        self.__tipo_equipo = tipo_equipo
+
+    def validar_parametros(self, horas: float) -> None:
+        """Verifica que la duración sea válida para alquiler de equipos."""
+        if not (self.DURACION_MIN <= horas <= self.DURACION_MAX):
+            raise ErrorDuracionInvalida(
+                f"Duración inválida para alquiler: {horas}h. "
+                f"Rango permitido: {self.DURACION_MIN}-{self.DURACION_MAX}h."
+            )
+
+    def calcular_costo(self, horas: float) -> float:
+        """Para alquileres de más de 24h se aplica tarifa reducida del 20%."""
+        self.validar_parametros(horas)
+        if horas > 24:
+            # Descuento automático por alquiler extendido
+            return self._precio_hora * horas * 0.80
+        return self._precio_hora * horas
+
+    def describir(self) -> str:
+        base = super().describir()
+        return f"{base} | Equipo: {self.__tipo_equipo}"
+
+
+class AsesoriaTecnica(Servicio):
+    """Servicio de asesoría especializada con profesionales de Software FJ.
+    Duración permitida: entre 1 y 4 horas por sesión."""
+
+    DURACION_MIN = 1
+    DURACION_MAX = 4
+
+    def __init__(self, especialidad: str, nivel: str = "intermedio",
+                 disponible: bool = True) -> None:
+        """
+        Args:
+            especialidad : Área de la asesoría (ej. 'Seguridad', 'Redes').
+            nivel        : Nivel de la asesoría: básico, intermedio o avanzado.
+            disponible   : Si el asesor está disponible.
+
+        Raises:
+            ErrorServicioInvalido: Si el nivel no es válido.
+        """
+        niveles_validos = {"básico", "intermedio", "avanzado"}
+        if nivel.lower() not in niveles_validos:
+            raise ErrorServicioInvalido(
+                f"Nivel de asesoría inválido: '{nivel}'. "
+                f"Opciones: {niveles_validos}"
+            )
+        super().__init__(f"Asesoría {especialidad} ({nivel})", 120_000, disponible)
+        self.__especialidad = especialidad
+        self.__nivel = nivel.lower()
+
+    def validar_parametros(self, horas: float) -> None:
+        """Verifica que la sesión no exceda el máximo de horas por asesoría."""
+        if not (self.DURACION_MIN <= horas <= self.DURACION_MAX):
+            raise ErrorDuracionInvalida(
+                f"Duración inválida para asesoría: {horas}h. "
+                f"Rango permitido: {self.DURACION_MIN}-{self.DURACION_MAX}h."
+            )
+
+    def calcular_costo(self, horas: float) -> float:
+        """Las asesorías de nivel avanzado tienen un recargo del 30%."""
+        self.validar_parametros(horas)
+        costo_base = self._precio_hora * horas
+        if self.__nivel == "avanzado":
+            costo_base *= 1.30   # Recargo por especialidad avanzada
+        return costo_base
+
+    def describir(self) -> str:
+        base = super().describir()
+        return f"{base} | Especialidad: {self.__especialidad} | Nivel: {self.__nivel}"
+
+
+# ─────────────────────────────────────────────
+# CLASE: Reserva
+# ─────────────────────────────────────────────
+class Reserva(EntidadSistema):
+    """Representa una reserva que vincula un cliente con un servicio.
+    Gestiona los estados: PENDIENTE → CONFIRMADA → CANCELADA."""
+
+    ESTADOS_VALIDOS = {"PENDIENTE", "CONFIRMADA", "CANCELADA"}
+
+    def __init__(self, cliente: Cliente, servicio: Servicio, horas: float) -> None:
+        """
+        Args:
+            cliente  : Objeto Cliente que realiza la reserva.
+            servicio : Objeto Servicio que se desea reservar.
+            horas    : Duración de la reserva en horas.
+
+        Raises:
+            ErrorServicioNoDisponible : Si el servicio no está disponible.
+            ErrorReservaFallida       : Si los parámetros son inválidos.
+        """
+        try:
+            # Verificamos disponibilidad del servicio antes de cualquier operación
+            if not servicio.disponible:
+                raise ErrorServicioNoDisponible(
+                    f"El servicio '{servicio.nombre}' no está disponible actualmente."
+                )
+            # Validamos los parámetros específicos del servicio
+            servicio.validar_parametros(horas)
+
+            self.__id = str(uuid.uuid4())[:10].upper()
+            self.__cliente = cliente
+            self.__servicio = servicio
+            self.__horas = horas
+            self.__estado = "PENDIENTE"
+            self.__fecha_creacion = datetime.now()
+            self.__costo = servicio.calcular_costo(horas)
+
+            self.registrar_evento(
+                f"Reserva creada | ID: {self.__id} | Cliente: {cliente.nombre} | "
+                f"Servicio: {servicio.nombre} | Horas: {horas} | Costo: ${self.__costo:,.0f}"
+            )
+
+        except (ErrorServicioNoDisponible, ErrorDuracionInvalida) as e:
+            # Encadenamos la excepción para preservar el contexto original
+            logger.error(f"Error al crear reserva para {cliente.nombre}: {e}")
+            raise ErrorReservaFallida(
+                f"No se pudo crear la reserva: {e}"
+            ) from e
+
+    # ── Propiedades ──────────────────────────────────────────────────────────
+    @property
+    def id(self) -> str:
+        return self.__id
+
+    @property
+    def estado(self) -> str:
+        return self.__estado
+
+    @property
+    def costo(self) -> float:
+        return self.__costo
+
+    @property
+    def cliente(self) -> Cliente:
+        return self.__cliente
+
+    @property
+    def servicio(self) -> Servicio:
+        return self.__servicio
+
+    # ── Métodos de ciclo de vida ─────────────────────────────────────────────
+    def confirmar(self) -> None:
+        """
+        Confirma la reserva si está en estado PENDIENTE.
+
+        Raises:
+            ErrorReservaFallida: Si la reserva no puede confirmarse.
+        """
+        try:
+            if self.__estado != "PENDIENTE":
+                raise ErrorReservaFallida(
+                    f"La reserva {self.__id} no puede confirmarse desde el estado '{self.__estado}'."
+                )
+            self.__estado = "CONFIRMADA"
+            self.registrar_evento(f"Reserva CONFIRMADA | ID: {self.__id}")
+            print(f"  ✔ Reserva {self.__id} confirmada. Costo: ${self.__costo:,.0f} COP")
+        except ErrorReservaFallida as e:
+            logger.error(f"Error confirmando reserva {self.__id}: {e}")
+            raise
+
+    def cancelar(self) -> None:
+        """
+        Cancela la reserva si está en estado PENDIENTE o CONFIRMADA.
+
+        Raises:
+            ErrorCancelacionInvalida: Si la reserva ya fue cancelada.
+        """
+        try:
+            if self.__estado == "CANCELADA":
+                raise ErrorCancelacionInvalida(
+                    f"La reserva {self.__id} ya está cancelada."
+                )
+            self.__estado = "CANCELADA"
+            self.registrar_evento(f"Reserva CANCELADA | ID: {self.__id}")
+            print(f"  ✘ Reserva {self.__id} cancelada correctamente.")
+        except ErrorCancelacionInvalida as e:
+            logger.warning(f"Intento de doble cancelación | ID: {self.__id} | {e}")
+            raise
+
+    def procesar_pago(self, descuento: float = 0.0, con_iva: bool = True) -> float:
+        """
+        Procesa el pago de la reserva aplicando descuentos e impuestos.
+
+        Args:
+            descuento : Porcentaje de descuento (0–100).
+            con_iva   : Si se debe incluir el IVA del 19%.
+
+        Returns:
+            Monto total a pagar.
+
+        Raises:
+            ErrorReservaFallida: Si la reserva no está confirmada.
+        """
+        try:
+            if self.__estado != "CONFIRMADA":
+                raise ErrorReservaFallida(
+                    f"Solo se pueden procesar pagos de reservas CONFIRMADAS. "
+                    f"Estado actual: {self.__estado}"
+                )
+            # Calculamos el costo con los parámetros opcionales
+            if con_iva:
+                total = self.__servicio.calcular_costo_con_impuesto(self.__horas)
+            else:
+                total = self.__servicio.calcular_costo(self.__horas)
+
+            if descuento > 0:
+                total *= (1 - descuento / 100)
+
+            self.registrar_evento(
+                f"Pago procesado | ID: {self.__id} | Total: ${total:,.0f} COP"
+            )
+            return total
+
+        except (ErrorReservaFallida, ValueError) as e:
+            logger.error(f"Error en pago de reserva {self.__id}: {e}")
+            raise
+
+    def describir(self) -> str:
+        return (
+            f"Reserva [{self.__id}] | Cliente: {self.__cliente.nombre} | "
+            f"Servicio: {self.__servicio.nombre} | Horas: {self.__horas} | "
+            f"Estado: {self.__estado} | Costo base: ${self.__costo:,.0f} COP"
+        )
+
+
+# ─────────────────────────────────────────────
+# CLASE: GestorSistema (controlador principal)
+# ─────────────────────────────────────────────
+class GestorSistema:
+    """Orquesta todas las operaciones del sistema Software FJ.
+    Mantiene las listas de clientes, servicios y reservas en memoria."""
+
+    def __init__(self) -> None:
+        self.__clientes: list[Cliente] = []
+        self.__servicios: list[Servicio] = []
+        self.__reservas: list[Reserva] = []
+        logger.info("=" * 60)
+        logger.info("Sistema Software FJ iniciado")
+        logger.info("=" * 60)
+
+    # ── Registro de entidades ─────────────────────────────────────────────
+    def registrar_cliente(self, nombre: str, correo: str, telefono: str) -> Cliente | None:
+        """
+        Crea y registra un cliente en el sistema.
+        Usa try/except/else/finally para demostrar todas las formas del bloque.
+        """
+        print(f"\n  → Registrando cliente: {nombre}")
+        cliente = None
+        try:
+            cliente = Cliente(nombre, correo, telefono)
+        except ErrorClienteInvalido as e:
+            # El cliente no pudo crearse; registramos el error
+            logger.error(f"Cliente rechazado '{nombre}': {e}")
+            print(f"  ✘ Error al registrar cliente: {e}")
+        else:
+            # Este bloque SOLO se ejecuta si NO hubo excepción
+            self.__clientes.append(cliente)
+            print(f"  ✔ Cliente registrado: {cliente.describir()}")
+        finally:
+            # Este bloque SIEMPRE se ejecuta (haya o no excepción)
+            print(f"  [LOG] Intento de registro de cliente finalizado.")
+        return cliente
+
+    def agregar_servicio(self, servicio: Servicio) -> None:
+        """Agrega un servicio al catálogo del sistema."""
+        self.__servicios.append(servicio)
+        print(f"  ✔ Servicio agregado: {servicio.describir()}")
+
+    def crear_reserva(self, cliente: Cliente, servicio: Servicio,
+                      horas: float) -> Reserva | None:
+        """
+        Crea una reserva vinculando cliente y servicio.
+
+        Returns:
+            La reserva creada, o None si falló.
+        """
+        print(f"\n  → Creando reserva: {cliente.nombre} | {servicio.nombre} | {horas}h")
+        reserva = None
+        try:
+            reserva = Reserva(cliente, servicio, horas)
+            self.__reservas.append(reserva)
+        except ErrorReservaFallida as e:
+            logger.error(f"Reserva fallida para {cliente.nombre}: {e}")
+            print(f"  ✘ Reserva fallida: {e}")
+        except Exception as e:
+            # Capturamos cualquier error inesperado para mantener el sistema activo
+            logger.critical(f"Error inesperado en reserva: {e}", exc_info=True)
+            print(f"  ✘ Error inesperado: {e}")
+        return reserva
+
+    # ── Reportes ─────────────────────────────────────────────────────────────
+    def mostrar_clientes(self) -> None:
+        print("\n" + "═" * 60)
+        print("  CLIENTES REGISTRADOS")
+        print("═" * 60)
+        if not self.__clientes:
+            print("  (Sin clientes registrados)")
+        for c in self.__clientes:
+            print(f"  • {c.describir()}")
+
+    def mostrar_reservas(self) -> None:
+        print("\n" + "═" * 60)
+        print("  RESERVAS EN EL SISTEMA")
+        print("═" * 60)
+        if not self.__reservas:
+            print("  (Sin reservas registradas)")
+        for r in self.__reservas:
+            print(f"  • {r.describir()}")
+
+    def mostrar_servicios(self) -> None:
+        print("\n" + "═" * 60)
+        print("  CATÁLOGO DE SERVICIOS")
+        print("═" * 60)
+        for s in self.__servicios:
+            print(f"  • {s.describir()}")
+
+
+# ─────────────────────────────────────────────
+# SIMULACIÓN DE 10+ OPERACIONES
+# ─────────────────────────────────────────────
+def ejecutar_simulacion() -> None:
+    """
+    Ejecuta al menos 10 operaciones completas (válidas e inválidas)
+    demostrando el manejo robusto de excepciones del sistema.
+    """
+    print("╔" + "═" * 58 + "╗")
+    print("║      SISTEMA SOFTWARE FJ - SIMULACIÓN DE OPERACIONES      ║")
+    print("╚" + "═" * 58 + "╝")
+
+    gestor = GestorSistema()
+
+    # ─── CONFIGURAR SERVICIOS ───────────────────────────────────────────────
+    print("\n" + "─" * 60)
+    print("  FASE 1: Creación de Servicios")
+    print("─" * 60)
+
+    # OP-1: Servicio válido — Sala de reuniones
+    try:
+        sala_a = ReservaSala(capacidad=10)
+        gestor.agregar_servicio(sala_a)
+    except ErrorServicioInvalido as e:
+        print(f"  ✘ {e}")
+
+    # OP-2: Servicio válido — Alquiler de laptop
+    try:
+        laptop = AlquilerEquipo(tipo_equipo="Laptop Dell XPS")
+        gestor.agregar_servicio(laptop)
+    except ErrorServicioInvalido as e:
+        print(f"  ✘ {e}")
+
+    # OP-3: Servicio válido — Asesoría de ciberseguridad avanzada
+    try:
+        asesoria_seg = AsesoriaTecnica("Ciberseguridad", nivel="avanzado")
+        gestor.agregar_servicio(asesoria_seg)
+    except ErrorServicioInvalido as e:
+        print(f"  ✘ {e}")
+
+    # OP-4: Servicio INVÁLIDO — nivel de asesoría inexistente
+    print(f"\n  → Intentando crear asesoría con nivel inválido...")
+    try:
+        asesoria_invalida = AsesoriaTecnica("Redes", nivel="experto")
+        gestor.agregar_servicio(asesoria_invalida)
+    except ErrorServicioInvalido as e:
+        logger.warning(f"Servicio rechazado: {e}")
+        print(f"  ✘ Servicio rechazado correctamente: {e}")
+
+    # OP-5: Servicio INVÁLIDO — capacidad de sala en cero
+    print(f"\n  → Intentando crear sala con capacidad 0...")
+    try:
+        sala_invalida = ReservaSala(capacidad=0)
+        gestor.agregar_servicio(sala_invalida)
+    except ErrorServicioInvalido as e:
+        logger.warning(f"Sala rechazada: {e}")
+        print(f"  ✘ Sala rechazada correctamente: {e}")
+
+    gestor.mostrar_servicios()
+
+    # ─── REGISTRAR CLIENTES ─────────────────────────────────────────────────
+    print("\n" + "─" * 60)
+    print("  FASE 2: Registro de Clientes")
+    print("─" * 60)
+
+    # OP-6: Cliente válido
+    c1 = gestor.registrar_cliente("María Fernanda López", "mflopez@email.com", "3101234567")
+
+    # OP-7: Cliente válido
+    c2 = gestor.registrar_cliente("Carlos Andrés Gómez", "cagomez@correo.co", "3209876543")
+
+    # OP-8: Cliente INVÁLIDO — correo sin formato
+    gestor.registrar_cliente("Juan Pérez", "juansindominio", "3005551234")
+
+    # OP-9: Cliente INVÁLIDO — teléfono con letras
+    gestor.registrar_cliente("Ana Martínez", "ana@email.com", "ABCDEFG")
+
+    # OP-10: Cliente INVÁLIDO — nombre muy corto
+    gestor.registrar_cliente("AB", "ab@email.com", "3001234567")
+
+    gestor.mostrar_clientes()
+
+    # ─── CREAR Y GESTIONAR RESERVAS ─────────────────────────────────────────
+    print("\n" + "─" * 60)
+    print("  FASE 3: Reservas, Confirmaciones y Cancelaciones")
+    print("─" * 60)
+
+    if c1 and c2:
+        # OP-11: Reserva válida — sala por 3 horas
+        r1 = gestor.crear_reserva(c1, sala_a, horas=3)
+
+        # OP-12: Reserva INVÁLIDA — sala por 10 horas (excede máximo de 8)
+        r_invalida = gestor.crear_reserva(c2, sala_a, horas=10)
+
+        # OP-13: Reserva válida — asesoría por 2 horas
+        r2 = gestor.crear_reserva(c2, asesoria_seg, horas=2)
+
+        # OP-14: Servicio marcado como no disponible y luego reservado
+        laptop.disponible = False
+        print(f"\n  → Intentando reservar laptop desactivada...")
+        r_no_disp = gestor.crear_reserva(c1, laptop, horas=5)
+        laptop.disponible = True  # Restauramos disponibilidad
+
+        # OP-15: Confirmar reserva y procesar pago con IVA y descuento
+        if r1:
+            print("\n  → Confirmando y pagando reserva 1...")
+            try:
+                r1.confirmar()
+                total = r1.procesar_pago(descuento=10, con_iva=True)
+                print(f"  💳 Total a pagar (con 10% desc. + IVA): ${total:,.0f} COP")
+            except ErrorReservaFallida as e:
+                print(f"  ✘ {e}")
+
+        # OP-16: Cancelar reserva confirmada
+        if r2:
+            print("\n  → Confirmando y luego cancelando reserva 2...")
+            try:
+                r2.confirmar()
+                r2.cancelar()
+            except (ErrorReservaFallida, ErrorCancelacionInvalida) as e:
+                print(f"  ✘ {e}")
+
+        # OP-17: Intentar cancelar una reserva ya cancelada (doble cancelación)
+        if r2:
+            print("\n  → Intentando cancelar reserva ya cancelada...")
+            try:
+                r2.cancelar()
+            except ErrorCancelacionInvalida as e:
+                logger.warning(f"Doble cancelación bloqueada: {e}")
+                print(f"  ✘ Doble cancelación bloqueada: {e}")
+
+        # OP-18: Intentar pagar reserva no confirmada (r1 ya está confirmada,
+        #         creamos otra pendiente para la demostración)
+        r3 = gestor.crear_reserva(c1, sala_a, horas=2)
+        if r3:
+            print("\n  → Intentando pagar reserva en estado PENDIENTE...")
+            try:
+                total = r3.procesar_pago()
+            except ErrorReservaFallida as e:
+                logger.error(f"Pago rechazado: {e}")
+                print(f"  ✘ Pago rechazado: {e}")
+
+    gestor.mostrar_reservas()
+
+    # ─── RESUMEN FINAL ───────────────────────────────────────────────────────
+    print("\n" + "╔" + "═" * 58 + "╗")
+    print("║           SIMULACIÓN COMPLETADA EXITOSAMENTE              ║")
+    print("║   Todos los errores fueron manejados sin interrumpir      ║")
+    print("║   la ejecución del sistema.                               ║")
+    print("║   Revisa 'software_fj.log' para el detalle completo.     ║")
+    print("╚" + "═" * 58 + "╝")
+    logger.info("Simulación finalizada correctamente.")
+
+
+# ─────────────────────────────────────────────
+# PUNTO DE ENTRADA
+# ─────────────────────────────────────────────
+if __name__ == "__main__":
+    ejecutar_simulacion()
